@@ -420,5 +420,35 @@
     };
   }
 
+  // Forward WebAuthn Signal API unknown-credential reports to tpm-fido.
+  // The native host validates origin/rpId ownership and prompts via zenity
+  // before deleting anything.
+  const originalSignalUnknownCredential = PublicKeyCredential.signalUnknownCredential
+    ? PublicKeyCredential.signalUnknownCredential.bind(PublicKeyCredential)
+    : null;
+
+  PublicKeyCredential.signalUnknownCredential = async function(options) {
+    if (!options?.credentialId) {
+      throw new TypeError('signalUnknownCredential requires credentialId');
+    }
+
+    const rpId = validateRpId(options?.rpId, location.hostname);
+    console.log('[TPM-FIDO] Intercepting signalUnknownCredential()', { rpId, credentialId: options.credentialId });
+
+    try {
+      await sendToExtension('delete', {
+        rpId: rpId,
+        credentialId: options.credentialId,
+        reason: 'unknown_credential'
+      });
+    } catch (error) {
+      console.warn('[TPM-FIDO] signalUnknownCredential() delete skipped or failed:', error);
+    }
+
+    if (originalSignalUnknownCredential) {
+      return originalSignalUnknownCredential(options);
+    }
+  };
+
   console.log('[TPM-FIDO] WebAuthn API override installed');
 })();
